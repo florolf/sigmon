@@ -4,6 +4,8 @@ import logging
 import copy
 from typing import Optional, Self, Any
 
+from tlog_scales.tlog import ConsistencyProofInvalid
+
 from .sigsum import SigsumLogAPI, TreeLeaf, TreeHead
 from .utils import sha256
 
@@ -167,8 +169,10 @@ class Monitor:
                 raise LogConsistencyError(f'root hash mismatch at size {th.size}, ours: {rh.hex()}, log: {th.root_hash.hex()}')
         else:
             cp = self.log.get_consistency_proof(new_tree.size, th.size)
-            if not cp.check(rh, th.root_hash):
-                raise LogConsistencyError(f'consistency proof is invalid. old_hash={rh.hex()}, new_hash={th.root_hash.hex()}, proof={cp}')
+            try:
+                cp.check(rh, th.root_hash)
+            except ConsistencyProofInvalid as e:
+                raise LogConsistencyError(f'consistency proof is invalid. old_hash={rh.hex()}, new_hash={th.root_hash.hex()}, proof={cp}') from e
 
         logger.debug('validated head moved from %d to %d', self.tree.size, new_tree.size)
         self.tree = new_tree
