@@ -3,10 +3,10 @@ from typing import Optional
 
 import nacl.signing
 
+from tlog_scales.tlog import ConsistencyProof, InclusionProof
+
 from sigmon.sigsum import (
-    ConsistencyProof,
     Cosignature,
-    InclusionProof,
     SigsumKey,
     SigsumLogAPI,
     TreeHead,
@@ -107,6 +107,7 @@ class FakeSigsumLog(SigsumLogAPI):
 
         return InclusionProof(
             leaf_index=index,
+            tree_size=size,
             node_hashes=utils.inclusion_path(index, self._raw_leaves(size)),
         )
 
@@ -115,7 +116,7 @@ class FakeSigsumLog(SigsumLogAPI):
             raise ValueError(f'invalid arguments old_size={old_size} new_size={new_size}')
 
         return ConsistencyProof(
-            utils.consistency_proof(old_size, self._raw_leaves()),
             old_size,
             new_size,
+            utils.consistency_proof(old_size, self._raw_leaves()),
         )
