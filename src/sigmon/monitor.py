@@ -4,9 +4,9 @@ import logging
 import copy
 from typing import Optional, Self, Any
 
-from tlog_scales.tlog import ConsistencyProofInvalid
+from tlog_scales.tlog import ConsistencyProofInvalid, Checkpoint
 
-from .sigsum import SigsumLogAPI, TreeLeaf, TreeHead
+from .sigsum import SigsumLogAPI, TreeLeaf
 from .utils import sha256
 
 logger = logging.getLogger(__name__)
@@ -142,7 +142,7 @@ class Monitor:
             }
         }
 
-    def poll(self, batch_size: Optional[int] = None) -> tuple[TreeHead, int, list[TreeLeaf], int]:
+    def poll(self, batch_size: Optional[int] = None) -> tuple[Checkpoint, int, list[TreeLeaf], int]:
         th = self.log.get_tree_head()
 
         if th.size == self.tree.size:

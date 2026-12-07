@@ -1,55 +1,52 @@
-import dataclasses
-from typing import Optional
+import utils
 
 import nacl.signing
 
-from tlog_scales.tlog import ConsistencyProof, InclusionProof
+from tlog_scales.signing import Ed25519CosignatureSigner, NoteSignature, PlainEd25519Signer, Vkey
+from tlog_scales.tlog import Checkpoint, ConsistencyProof, InclusionProof, TreeHead
 
 from sigmon.sigsum import (
-    Cosignature,
-    SigsumKey,
     SigsumLogAPI,
-    TreeHead,
     TreeLeaf,
 )
-from sigmon.utils import b64enc, sha256
+from sigmon.utils import sha256
 
-import utils
 
 class FakeWitness:
     def __init__(self, name: str):
-        seed = sha256(("witness\x00" + name).encode())
-
         self.name = name
+
+        seed = sha256(("witness\x00" + name).encode())
         self.key = nacl.signing.SigningKey(seed)
-        self.key_hash = sha256(bytes(self.key.verify_key))
+        self.vkey = Vkey(name, None, 4, bytes(self.key.verify_key))
+
         self.time = 0
         self.active = True
 
-    def cosign(self, origin: str, size: int, root: bytes) -> Optional[Cosignature]:
+    def cosign(self, th: TreeHead) -> NoteSignature | None:
         if not self.active:
             return None
 
-        commitment = f'cosignature/v1\ntime {self.time}\n{origin}\n{size}\n{b64enc(root)}\n'
-        sig = self.key.sign(commitment.encode()).signature
-
-        return Cosignature(
-            key_hash=self.key_hash,
-            timestamp=self.time,
-            signature=sig,
-        )
+        sig_payload = f"cosignature/v1\ntime {self.time}\n{th.serialize()}".encode()
+        data = self.time.to_bytes(8) + self.key.sign(sig_payload).signature
+        return NoteSignature.from_vkey_signature(self.vkey, data)
 
     def policy_line(self) -> str:
-        return f'witness {self.name} {bytes(self.key.verify_key).hex()}'
+        return f'witness {self.name} {self.vkey.pubkey.hex()}'
 
 
 class FakeSigsumLog(SigsumLogAPI):
     def __init__(self, name: str):
-        seed = sha256(("log\x00" + name).encode())
-
         self.name = name
-        self.key = nacl.signing.SigningKey(seed)
-        self.pubkey = SigsumKey(bytes(self.key.verify_key))
+
+        seed = sha256(("log\x00" + name).encode())
+        key = nacl.signing.SigningKey(seed)
+        pubkey = bytes(key.verify_key)
+
+        self.origin = f'sigsum.org/v1/tree/{sha256(pubkey).hex()}'
+        self.signer = PlainEd25519Signer(self.origin, bytes(key))
+        self.pubkey = self.signer.vkey
+
         self.endpoint = f'http://{name}.example.com'
         self.leaves: list[TreeLeaf] = []
         self.witnesses: list[FakeWitness] = []
@@ -63,36 +60,32 @@ class FakeSigsumLog(SigsumLogAPI):
         self.witnesses.append(w)
 
     def policy_line(self) -> str:
-        return f'log {self.name} {bytes(self.pubkey.key).hex()}'
+        return f'log {self.signer.vkey.pubkey.hex()} {self.endpoint}'
 
-    def _raw_leaves(self, n: Optional[int] = None) -> list[bytes]:
+    def _raw_leaves(self, n: int | None = None) -> list[bytes]:
         if n is None:
             n = len(self.leaves)
 
         return [l.serialize() for l in self.leaves[:n]]
 
-    def get_tree_head(self) -> TreeHead:
-        origin = f'sigsum.org/v1/tree/{self.pubkey.key_hash.hex()}'
-        size = len(self.leaves)
-        root = utils.mth(self._raw_leaves())
-
-        cosigs = []
-        for w in self.witnesses:
-            cs = w.cosign(origin, size, root)
-
-            if cs is not None:
-                cosigs.append(cs)
-
+    def get_tree_head(self) -> Checkpoint:
         th = TreeHead(
-            origin=origin,
-            signature=b'',
-            size=size,
-            root_hash=root,
-            cosignatures=cosigs,
+            origin = self.origin,
+            size = len(self.leaves),
+            root_hash = utils.mth(self._raw_leaves())
         )
 
-        signature = self.key.sign(th.commitment().encode()).signature
-        return dataclasses.replace(th, signature=signature)
+        sigs = []
+
+        sigs.append(self.signer.sign(th))
+
+        for w in self.witnesses:
+            cs = w.cosign(th)
+
+            if cs is not None:
+                sigs.append(cs)
+
+        return Checkpoint(th, tuple(sigs))
 
     def get_leaves(self, start: int, end: int) -> list[TreeLeaf]:
         return list(self.leaves[start:end])

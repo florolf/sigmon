@@ -7,13 +7,13 @@ from fake_log import FakeSigsumLog
 def fake_log(monkeypatch) -> FakeSigsumLog:
     log = FakeSigsumLog('fake')
 
-    class _StubAPI:
-        @staticmethod
-        def from_policy(policy_text, log_filter=None):
-            del policy_text, log_filter
-            return log
+    def _make_api(url, vkey, **kwargs):
+        del kwargs
+        assert url == log.endpoint
+        assert vkey == log.pubkey
+        return log
 
-    monkeypatch.setattr(cli, 'SigsumLogAPI', _StubAPI)
+    monkeypatch.setattr(cli, 'SigsumLogAPI', _make_api)
 
     return log
 
