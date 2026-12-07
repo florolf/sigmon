@@ -1,7 +1,7 @@
 import dataclasses
 from typing import Optional
 
-import nacl.signing
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from tlog_scales.tlog import ConsistencyProof, InclusionProof
 
@@ -21,8 +21,8 @@ class FakeWitness:
         seed = sha256(("witness\x00" + name).encode())
 
         self.name = name
-        self.key = nacl.signing.SigningKey(seed)
-        self.key_hash = sha256(bytes(self.key.verify_key))
+        self.key = Ed25519PrivateKey.from_private_bytes(seed)
+        self.key_hash = sha256(self.key.public_key().public_bytes_raw())
         self.time = 0
         self.active = True
 
@@ -31,7 +31,7 @@ class FakeWitness:
             return None
 
         commitment = f'cosignature/v1\ntime {self.time}\n{origin}\n{size}\n{b64enc(root)}\n'
-        sig = self.key.sign(commitment.encode()).signature
+        sig = self.key.sign(commitment.encode())
 
         return Cosignature(
             key_hash=self.key_hash,
@@ -40,7 +40,7 @@ class FakeWitness:
         )
 
     def policy_line(self) -> str:
-        return f'witness {self.name} {bytes(self.key.verify_key).hex()}'
+        return f'witness {self.name} {self.key.public_key().public_bytes_raw().hex()}'
 
 
 class FakeSigsumLog(SigsumLogAPI):
@@ -48,8 +48,8 @@ class FakeSigsumLog(SigsumLogAPI):
         seed = sha256(("log\x00" + name).encode())
 
         self.name = name
-        self.key = nacl.signing.SigningKey(seed)
-        self.pubkey = SigsumKey(bytes(self.key.verify_key))
+        self.key = Ed25519PrivateKey.from_private_bytes(seed)
+        self.pubkey = SigsumKey(self.key.public_key().public_bytes_raw())
         self.endpoint = f'http://{name}.example.com'
         self.leaves: list[TreeLeaf] = []
         self.witnesses: list[FakeWitness] = []
@@ -91,7 +91,7 @@ class FakeSigsumLog(SigsumLogAPI):
             cosignatures=cosigs,
         )
 
-        signature = self.key.sign(th.commitment().encode()).signature
+        signature = self.key.sign(th.commitment().encode())
         return dataclasses.replace(th, signature=signature)
 
     def get_leaves(self, start: int, end: int) -> list[TreeLeaf]:

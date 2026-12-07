@@ -10,10 +10,14 @@ from typing import Any, Optional
 from pathlib import Path
 import subprocess
 
-import nacl.signing
-import nacl.exceptions
+import tlog_scales.signing
+from tlog_scales.signing import Vkey
+from tlog_scales.policy import Policy, QuorumUnsatisfiedError
 
-from .sigsum import SigsumLogAPI, TreeLeaf, QuorumPolicy, QuorumUnsatisfiedError
+import cryptography.exceptions
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+from .sigsum import SigsumLogAPI, TreeLeaf
 from .monitor import Monitor
 from .utils import sha256
 
@@ -93,14 +97,48 @@ def build_parser():
     return parser
 
 
+def load_policy(text: str, log_filter: str | None) -> tuple[Policy, SigsumLogAPI]:
+    policy = Policy.from_text(text)
+
+    log = None
+    for vkey, url in policy.logs:
+        if url is None:
+            continue
+
+        if log_filter is None or log_filter in url:
+            if log is not None:
+                logger.error('multiple matching log definitions in policy')
+                sys.exit(1)
+
+            if policy.is_sigsum:
+                version = '1'
+            else:
+                version = '1.1'
+
+            log = SigsumLogAPI(url, vkey, api_version=version)
+            hints = {}
+            for name, entity in policy.entities.items():
+                if isinstance(entity, Vkey) and entity.sig_type == 4:
+                    keyhash = sha256(entity.pubkey)
+                    hints[keyhash] = entity
+
+            log.set_witness_hints(hints)
+
+    if log is None:
+        logger.error('no log found in policy')
+        sys.exit(1)
+
+    return policy, log
+
+
 def do_init(args: argparse.Namespace):
     with open(args.state_dir / 'policy', 'r') as f:
-        log = SigsumLogAPI.from_policy(f.read(), log_filter=args.log)
+        _, log = load_policy(f.read(), args.log)
 
     log_dir = args.state_dir / 'log'
     log_dir.mkdir(exist_ok=True)
 
-    state_file = log_dir / f'{bytes(log.pubkey.key).hex()}.json'
+    state_file = log_dir / f'{bytes(log.pubkey.pubkey).hex()}.json'
     if state_file.exists() and not args.force:
         logger.error("%s exists and --force is not given", state_file)
         sys.exit(1)
@@ -162,11 +200,11 @@ def handle_match(state_dir: Path, log: str, idx: int, match: config.KeyEntry, le
     if match.key is not None:
         env['KEY'] = match.key.hex()
 
-        verify_key = nacl.signing.VerifyKey(match.key)
+        verify_key = Ed25519PublicKey.from_public_bytes(match.key)
         try:
-            verify_key.verify(b'sigsum.org/v1/tree-leaf\x00' + leaf.checksum, leaf.signature)
+            verify_key.verify(leaf.signature, b'sigsum.org/v1/tree-leaf\x00' + leaf.checksum)
             env['LEAF_SIGNATURE_VALID'] = '1'
-        except nacl.exceptions.BadSignatureError:
+        except cryptography.exceptions.InvalidSignature:
             logger.warning(f'signature check on leaf {leaf}, idx {idx} failed')
             env['LEAF_SIGNATURE_VALID'] = '0'
 
@@ -192,12 +230,9 @@ def handle_match(state_dir: Path, log: str, idx: int, match: config.KeyEntry, le
 
 def do_poll(args: argparse.Namespace):
     with open(args.state_dir / 'policy', 'r') as f:
-        policy_text = f.read()
+        policy, log = load_policy(f.read(), args.log)
 
-        log = SigsumLogAPI.from_policy(policy_text, log_filter=args.log)
-        policy = QuorumPolicy.from_policy(policy_text)
-
-    state = State(args.state_dir / 'log' / f'{bytes(log.pubkey.key).hex()}.json')
+    state = State(args.state_dir / 'log' / f'{bytes(log.pubkey.pubkey).hex()}.json')
     state.load()
 
     watchlist = args.state_dir / 'watchlist.kdl'
@@ -250,15 +285,16 @@ def do_poll(args: argparse.Namespace):
             except QuorumUnsatisfiedError:
                 logging.error(f'quorum not satisfied for treehead {th}')
 
-            for cs in th.cosignatures:
-                if not cs.valid:
+            for vkey, signature in th.verified.items():
+                if not isinstance(signature, tlog_scales.signing.Cosignature):
                     continue
 
-                key_hash = cs.key_hash.hex()
-                old = state.get(['health', 'cs', key_hash], None)
-                if old is None or old['ts'] <= cs.timestamp:
-                    state['health', 'cs', key_hash] = {
-                        'ts': cs.timestamp,
+                vkey_str = vkey.serialize()
+
+                old = state.get(['health', 'cs', vkey_str], None)
+                if old is None or old['ts'] <= signature.timestamp:
+                    state['health', 'cs', vkey_str] = {
+                        'ts': signature.timestamp,
                         'size': th.size
                     }
 

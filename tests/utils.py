@@ -1,6 +1,6 @@
 from typing import Optional
 
-import nacl.signing
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from sigmon.utils import sha256
 from sigmon.sigsum import TreeLeaf
@@ -79,13 +79,13 @@ def make_leaf(n: int, key_hash: Optional[bytes] = None) -> TreeLeaf:
     )
 
 
-def make_valid_leaf(n: int, key: nacl.signing.SigningKey) -> TreeLeaf:
+def make_valid_leaf(n: int, key: Ed25519PrivateKey) -> TreeLeaf:
     blob = bytes([n]) * 32
     data = b'sigsum.org/v1/tree-leaf\x00' + blob
-    signature = key.sign(data).signature
+    signature = key.sign(data)
 
     return TreeLeaf(
         checksum=blob,
         signature=signature,
-        key_hash=sha256(bytes(key.verify_key))
+        key_hash=sha256(key.public_key().public_bytes_raw())
     )

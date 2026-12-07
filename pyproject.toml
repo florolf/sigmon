@@ -10,7 +10,6 @@ dynamic = ["version"]
 requires-python = ">=3.11"
 dependencies = [
  "ckdl>=1.0",
- "pynacl>=1.5.0",
  "requests>=2.32.4",
  "tlog-scales",
 ]
@@ -35,4 +34,4 @@ path = "src/sigmon/__about__.py"
 strict = true
 
 [tool.uv.sources]
-tlog-scales = { git = "https://github.com/florolf/tlog-scales", branch = "master" }
+tlog-scales = { git = "https://github.com/florolf/tlog-scales", branch = "api-revamp" }
