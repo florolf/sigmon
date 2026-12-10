@@ -25,7 +25,7 @@ class MerkleTree:
         else:
             raise ValueError("both or none of size and stack must be given")
 
-    def add_leaf(self, leaf_hash: bytes):
+    def add_leaf(self, leaf_hash: bytes) -> None:
         self.stack.append(leaf_hash)
 
         index = self.size
@@ -43,7 +43,7 @@ class MerkleTree:
 
         self.size += 1
 
-    def root_hash(self):
+    def root_hash(self) -> bytes:
         assert self.size > 0
 
         stack = self.stack.copy()
@@ -126,7 +126,7 @@ class Monitor:
         return cls(log, mt)
 
     @classmethod
-    def from_state(cls, log: SigsumLogAPI, state: dict[str, Any]):
+    def from_state(cls, log: SigsumLogAPI, state: dict[str, Any]) -> Self:
         return cls(log, MerkleTree(
             state['tree']['size'],
             [bytes.fromhex(x) for x in state['tree']['stack']]
