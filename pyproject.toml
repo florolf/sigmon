@@ -23,6 +23,7 @@ dev = [
 
 [project.scripts]
 sigmon = "sigmon.cli:main"
+"sigsum-v1.1" = "sigmon.v11_cli:main"
 
 [build-system]
 requires = ["hatchling"]
