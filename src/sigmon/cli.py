@@ -19,7 +19,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from .sigsum import SigsumLogAPI, TreeLeaf
 from .monitor import Monitor
-from .utils import sha256
+from .utils import sha256, systemd_escape
 
 from . import utils, config
 
@@ -131,6 +131,22 @@ def load_policy(text: str, log_filter: str | None) -> tuple[Policy, SigsumLogAPI
     return policy, log
 
 
+def log_state_file(log_dir: Path, log_key: Vkey) -> Path:
+    origin = log_key.name
+
+    state_file = log_dir / f'{systemd_escape(origin)}.json'
+    if state_file.exists():
+        return state_file
+
+    # try migration of old-style name
+    old_state_file = log_dir / f'{bytes(log_key.pubkey).hex()}.json'
+    if old_state_file.exists():
+        logger.info('migrating old state file %s to %s', old_state_file, state_file)
+        old_state_file.rename(state_file)
+
+    return state_file
+
+
 def do_init(args: argparse.Namespace):
     with open(args.state_dir / 'policy', 'r') as f:
         _, log = load_policy(f.read(), args.log)
@@ -138,7 +154,7 @@ def do_init(args: argparse.Namespace):
     log_dir = args.state_dir / 'log'
     log_dir.mkdir(exist_ok=True)
 
-    state_file = log_dir / f'{bytes(log.pubkey.pubkey).hex()}.json'
+    state_file = log_state_file(log_dir, log.pubkey)
     if state_file.exists() and not args.force:
         logger.error("%s exists and --force is not given", state_file)
         sys.exit(1)
@@ -232,7 +248,8 @@ def do_poll(args: argparse.Namespace):
     with open(args.state_dir / 'policy', 'r') as f:
         policy, log = load_policy(f.read(), args.log)
 
-    state = State(args.state_dir / 'log' / f'{bytes(log.pubkey.pubkey).hex()}.json')
+    state_file = log_state_file(args.state_dir / 'log', log.pubkey)
+    state = State(state_file)
     state.load()
 
     watchlist = args.state_dir / 'watchlist.kdl'
