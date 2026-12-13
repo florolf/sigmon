@@ -1,7 +1,5 @@
 import utils
-
-import nacl.signing
-
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from tlog_scales.signing import Ed25519CosignatureSigner, NoteSignature, PlainEd25519Signer, Vkey
 from tlog_scales.tlog import Checkpoint, ConsistencyProof, InclusionProof, TreeHead
 
@@ -17,8 +15,8 @@ class FakeWitness:
         self.name = name
 
         seed = sha256(("witness\x00" + name).encode())
-        self.key = nacl.signing.SigningKey(seed)
-        self.vkey = Vkey(name, None, 4, bytes(self.key.verify_key))
+        self.key = Ed25519PrivateKey.from_private_bytes(seed)
+        self.vkey = Vkey(name, None, 4, self.key.public_key().public_bytes_raw())
 
         self.time = 0
         self.active = True
@@ -28,7 +26,7 @@ class FakeWitness:
             return None
 
         sig_payload = f"cosignature/v1\ntime {self.time}\n{th.serialize()}".encode()
-        data = self.time.to_bytes(8) + self.key.sign(sig_payload).signature
+        data = self.time.to_bytes(8) + self.key.sign(sig_payload)
         return NoteSignature.from_vkey_signature(self.vkey, data)
 
     def policy_line(self) -> str:
@@ -40,11 +38,11 @@ class FakeSigsumLog(SigsumLogAPI):
         self.name = name
 
         seed = sha256(("log\x00" + name).encode())
-        key = nacl.signing.SigningKey(seed)
-        pubkey = bytes(key.verify_key)
+        key = Ed25519PrivateKey.from_private_bytes(seed)
+        pubkey = key.public_key().public_bytes_raw()
 
         self.origin = f'sigsum.org/v1/tree/{sha256(pubkey).hex()}'
-        self.signer = PlainEd25519Signer(self.origin, bytes(key))
+        self.signer = PlainEd25519Signer(self.origin, key)
         self.pubkey = self.signer.vkey
 
         self.endpoint = f'http://{name}.example.com'

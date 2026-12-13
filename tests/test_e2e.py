@@ -1,7 +1,7 @@
 import argparse
 from pathlib import Path
 
-import nacl.signing
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from sigmon import cli
 from sigmon.utils import sha256
@@ -70,10 +70,10 @@ def test_do_poll_fires_match_hook(state_dir: Path, fake_log: FakeSigsumLog):
 def test_do_poll_check_sig(state_dir: Path, fake_log: FakeSigsumLog):
     cli.do_init(_init_args(state_dir, leaf_index=0))
 
-    leaf_key = nacl.signing.SigningKey.generate()
+    leaf_key = Ed25519PrivateKey.generate()
 
     (state_dir / 'watchlist.kdl').write_text(
-        f'key "{bytes(leaf_key.verify_key).hex()}" {{\n'
+        f'key "{leaf_key.public_key().public_bytes_raw().hex()}" {{\n'
         f'    alias "target"\n'
         f'    match "record"\n'
         f'}}\n'
@@ -88,7 +88,7 @@ def test_do_poll_check_sig(state_dir: Path, fake_log: FakeSigsumLog):
     fake_log.append(make_leaf(0, key_hash=b'\xaa' * 32))
     fake_log.append(make_valid_leaf(1, leaf_key))
     fake_log.append(make_leaf(2, key_hash=b'\xbb' * 32))
-    fake_log.append(make_leaf(3, key_hash=sha256(bytes(leaf_key.verify_key))))
+    fake_log.append(make_leaf(3, key_hash=sha256(leaf_key.public_key().public_bytes_raw())))
 
     cli.do_poll(_poll_args(state_dir))
 

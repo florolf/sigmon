@@ -13,9 +13,9 @@ import subprocess
 import tlog_scales.signing
 from tlog_scales.signing import Vkey
 from tlog_scales.policy import Policy, QuorumUnsatisfiedError
-import nacl.signing
-import nacl.exceptions
 
+import cryptography.exceptions
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from .sigsum import SigsumLogAPI, TreeLeaf
 from .monitor import Monitor
@@ -200,11 +200,11 @@ def handle_match(state_dir: Path, log: str, idx: int, match: config.KeyEntry, le
     if match.key is not None:
         env['KEY'] = match.key.hex()
 
-        verify_key = nacl.signing.VerifyKey(match.key)
+        verify_key = Ed25519PublicKey.from_public_bytes(match.key)
         try:
-            verify_key.verify(b'sigsum.org/v1/tree-leaf\x00' + leaf.checksum, leaf.signature)
+            verify_key.verify(leaf.signature, b'sigsum.org/v1/tree-leaf\x00' + leaf.checksum)
             env['LEAF_SIGNATURE_VALID'] = '1'
-        except nacl.exceptions.BadSignatureError:
+        except cryptography.exceptions.InvalidSignature:
             logger.warning(f'signature check on leaf {leaf}, idx {idx} failed')
             env['LEAF_SIGNATURE_VALID'] = '0'
 
