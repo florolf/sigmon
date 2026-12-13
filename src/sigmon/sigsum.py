@@ -65,7 +65,7 @@ def parse_consistency_proof(old_size: int, new_size: int, ascii_: str) -> Consis
     )
 
 
-def parse_v1_tree_head(ascii_: str, log_key: Vkey, witness_hints: dict[bytes, Vkey]) -> Checkpoint:
+def parse_v1_tree_head(ascii_: str, log_key: Vkey, witness_hints: dict[bytes, Vkey], ignore_unknown: bool = False) -> Checkpoint:
     data = parse_ascii(ascii_)
 
     root_hash = bytes.fromhex(data['root_hash'][0][0])
@@ -95,7 +95,7 @@ def parse_v1_tree_head(ascii_: str, log_key: Vkey, witness_hints: dict[bytes, Vk
                 vkey.key_id,
                 sig_payload
             ))
-        else:
+        elif not ignore_unknown:
             signatures.append(NoteSignature(
                 f'sigsum.org/v1/witness/{key_hash.hex()}',
                 0,
