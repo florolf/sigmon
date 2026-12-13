@@ -19,7 +19,7 @@ sigmon uses a single directory to store all configuration and state related to a
 │       └── ...
 ├── policy
 ├── log
-│   └── 4644af2abd40f4895a003bca350f9d5912ab301a49c77f13e5b6d905c20a5fe6.json
+│   └── sigsum.org-v1-tree-4e89cc51651f0d95f3c6127c15e1a42e3ddf7046c5b17b752689c402e773bb4d.json
 └── watchlist.kdl
 ```
 
@@ -129,5 +129,20 @@ Additionally, if the `key` directive was used in the watchlist, the following va
 Before a match event is emitted, `leaf_info` hooks are run that can fetch auxiliary information about the leaf in an application-specific manner. For example, a `leaf_info` hook could be used to retrieve the document that has been signed by a key if all such documents are published in a well-known place based on their checksums. A `match` hook can then include this document in the notification that it sends out.
 
 Some considerations for implementing a leaf information hook:
- - It should validate whatever information it retrieves against the `LEAF_CHEKSUM` parameter, otherwise an attacker could possibly falsify it in-flight.
+ - It should validate whatever information it retrieves against the `LEAF_CHECKSUM` parameter, otherwise an attacker could possibly falsify it in-flight.
  - It should print whatever information it wishes to add to stdout. If it has nothing to add, it should produce no output.
+
+## Sigsum v1.1
+
+sigmon also can talk to [Sigsum v1.1](https://git.glasklar.is/sigsum/project/documentation/-/blob/main/proposals/2026-10-15-mldsa-witness-cosignatures.md) compatible logs. These logs provide a [tlog-checkpoint](https://c2sp.org/tlog-checkpoint) at `/checkpoint` in addition to the classic tree head at `/get-tree-head`, which in particular enables the use of non-Ed25519 signature algorithms such as ML-DSA-44.
+
+To make use of this feature, use a policy in [tlog-policy](https://c2sp.org/tlog-policy) format (i.e. using vkeys instead of hex-encoded Ed25519 keys). The `sigsum-v1.1 convert-policy` command from [here](https://github.com/florolf/sigsum-v1.1-tool) can be used to convert a legacy policy:
+
+```
+$ cat barreleye/policy | sigsum-v1.1 convert-policy | tee barreleye/policy.new
+log sigsum.org/v1/tree/4e89cc51651f0d95f3c6127c15e1a42e3ddf7046c5b17b752689c402e773bb4d+778629b1+AUZEryq9QPSJWgA7yjUPnVkSqzAaScd/E+W22QXCCl/m https://test.sigsum.org/barreleye
+quorum none
+$ mv barreleye/policy.new barreleye/policy
+```
+
+sigmon will then automatically use the new endpoint.
