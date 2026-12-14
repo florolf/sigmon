@@ -1,12 +1,13 @@
 from textwrap import dedent
 
 import pytest
-import nacl.signing
+from tlog_scales.signing import Vkey
 
-from sigmon.sigsum import SigsumKey, TreeHead, InclusionProof
+from sigmon.sigsum import parse_consistency_proof, parse_inclusion_proof, parse_v1_tree_head
 from sigmon.utils import sha256
 
-LOG_KEY = SigsumKey(bytes.fromhex('0ec7e16843119b120377a73913ac6acbc2d03d82432e2c36b841b09a95841f25'))
+LOG_PUBKEY = bytes.fromhex('0ec7e16843119b120377a73913ac6acbc2d03d82432e2c36b841b09a95841f25')
+LOG_KEY = Vkey(f'sigsum.org/v1/tree/{sha256(LOG_PUBKEY).hex()}', None, 1, LOG_PUBKEY)
 
 
 def test_parse_treehead():
@@ -33,10 +34,10 @@ def test_parse_treehead():
     cosignature=ff2f237a707a2d3a6adfb1600d3375cafe4527ba4fcec793e6093b9b1a4bd79a 1754020861 308e724f50b9ada63a2bfd9b0143345aa1ea3a793d4db4de1e4842d9643d926b8a6711017482f5bebbfb0fefe4e3f620151b5ef020ad30569595094563465000
     """)
 
-    th = TreeHead.from_ascii(LOG_KEY.key_hash, ascii_)
+    th = parse_v1_tree_head(ascii_, LOG_KEY, {})
     assert th.size == 12851
     assert th.root_hash == bytes.fromhex('4ccedda0c3e6afc83cfcddfad7df3d95cbd1e857ecf3cf0569b8f69ce32727f8')
-    assert len(th.cosignatures) == 17
+    assert len(th.signatures) == 18
 
     th.verify(LOG_KEY)
 
@@ -47,7 +48,7 @@ def test_parse_treehead_no_cosig():
     signature=880207e73dbe7aa11ebab8118d4da67e59a2ff29d9b11e98b8d5d4062dbd4d12765b5389b4f0583130fa8573cf997d60b94c9e4d700469aba5a9f4383f619509
     """)
 
-    TreeHead.from_ascii(LOG_KEY.key_hash, ascii_)
+    parse_v1_tree_head(ascii_, LOG_KEY, {})
 
 
 def test_parse_treehead_bad():
@@ -58,7 +59,7 @@ def test_parse_treehead_bad():
     """)
 
     with pytest.raises(Exception):
-        TreeHead.from_ascii(LOG_KEY.key_hash, ascii_)
+        parse_v1_tree_head(ascii_, LOG_KEY, {})
 
 
 def test_parse_inclusion_proof():
@@ -70,6 +71,25 @@ def test_parse_inclusion_proof():
     node_hash=c83420a707810b251a145f460d4cb6191fd68910d68190a8685b7ce9bf4d5c5a
     """)
 
-    ip = InclusionProof.from_ascii(ascii_)
+    ip = parse_inclusion_proof(4096, ascii_)
     assert ip.leaf_index == 2062
+    assert ip.tree_size == 4096
     assert len(ip.node_hashes) == 4
+
+def test_parse_consistency_proof():
+    proof = dedent("""
+    node_hash=afad6ae234a601d44861f59da736e67b2a55c00a93b77b346f00721b57f18df7
+    node_hash=e3e006db2ec949ed6fa18de8487d347ee6293dd22326649e46cdab3ba673e25f
+    node_hash=21fbcfceada959fc837ec8eb0de186801baa9b8cfd5431469fe25d4e8d74b5b0
+    node_hash=9739d644cd2a42be41866419fcfe65056efe6a2afdaeb616314217fc7f4d1006
+    node_hash=b1ef9fed4f1b8e86c5d13e61c7d6bb259a8958139b1ad59086dba6dd46aafb7a
+    node_hash=72545f8c68cd4e33e0ab8012be2a9054fba08fb8dd379e20d79b18207db9cc30
+    node_hash=6ed6bab8c0d1440aa99f3ee8101aeb380ed7de12946335cf9dc6d96d93bc92c8
+    node_hash=26807016f4669efb5600d29c45a141d8227a7e8dc3c206e82131aec08c14259e
+    """)
+
+    cp = parse_consistency_proof(12849, 12851, proof)
+    cp.check(
+        bytes.fromhex("6ea77db6c6dbf3e5a026ba10d5ccf8ee68d2f385cc592e4e6c75f1c2b7f62969"),
+        bytes.fromhex("4ccedda0c3e6afc83cfcddfad7df3d95cbd1e857ecf3cf0569b8f69ce32727f8")
+    )

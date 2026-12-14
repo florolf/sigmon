@@ -1,28 +1,11 @@
-import base64
 import hashlib
 import os
 import tempfile
-import typing
 
 from pathlib import Path
 
-def b64enc(data: bytes) -> str:
-    return base64.b64encode(data).decode('ascii')
-
-
-def b64dec(text: str) -> bytes:
-    return base64.b64decode(text)
-
-
 def sha256(data: bytes) -> bytes:
     return hashlib.sha256(data).digest()
-
-
-def sync_write(dst: Path, data: bytes) -> None:
-    with dst.open('wb') as f:
-        f.write(data)
-        f.flush()
-        os.fsync(f.fileno())
 
 
 def atomic_write(path: Path, data: bytes) -> None:
@@ -43,3 +26,18 @@ def atomic_write(path: Path, data: bytes) -> None:
             pass
 
         raise
+
+
+def systemd_escape(path: str) -> str:
+    valid = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:_."
+    result = []
+
+    for i, c in enumerate(path.encode()):
+        if c == ord('/'):
+            result.append("-")
+        elif c in valid and not (i == 0 and c == ord('.')):
+            result.append(chr(c))
+        else:
+            result.append(f"\\x{c:02x}")
+
+    return "".join(result)

@@ -3,7 +3,7 @@ import dataclasses
 import pytest
 
 from sigmon.monitor import Monitor, LogConsistencyError
-from sigmon.sigsum import ConsistencyProof
+from tlog_scales.tlog import ConsistencyProof
 
 from fake_log import FakeSigsumLog
 from utils import make_leaf
@@ -101,8 +101,8 @@ def test_poll_rejects_root_hash_mismatch(fake_log: FakeSigsumLog, monkeypatch):
     original = fake_log.get_tree_head
 
     def bad_head():
-        th = original()
-        return dataclasses.replace(th, root_hash=b'\xff' * 32)
+        cp = original()
+        return dataclasses.replace(cp, th=dataclasses.replace(cp.th, root_hash=b'\xff' * 32))
 
     monkeypatch.setattr(fake_log, 'get_tree_head', bad_head)
 
@@ -118,7 +118,7 @@ def test_poll_rejects_bad_consistency_proof(fake_log: FakeSigsumLog, monkeypatch
     monkeypatch.setattr(
         fake_log,
         'get_consistency_proof',
-        lambda old, new: ConsistencyProof([b'\x00' * 32], old, new),
+        lambda old, new: ConsistencyProof(old, new, [b'\x00' * 32]),
     )
 
     with pytest.raises(LogConsistencyError, match='consistency proof is invalid'):
